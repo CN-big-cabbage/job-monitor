@@ -21,6 +21,7 @@ export type Database = {
           wechat_id?: string | null
           last_active_at?: string
         }
+        Relationships: []
       }
       monitor_configs: {
         Row: {
@@ -53,6 +54,15 @@ export type Database = {
           notify_target?: string
           is_active?: boolean
         }
+        Relationships: [
+          {
+            foreignKeyName: "monitor_configs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
       }
       jobs: {
         Row: {
@@ -77,7 +87,18 @@ export type Database = {
           posted_at?: string | null
           crawled_at?: string
         }
-        Update: never
+        Update: {
+          id?: string
+          platform?: 'zhubajie' | 'proginn'
+          external_id?: string
+          title?: string
+          description?: string | null
+          budget?: number | null
+          url?: string
+          posted_at?: string | null
+          crawled_at?: string
+        }
+        Relationships: []
       }
       notifications: {
         Row: {
@@ -101,12 +122,37 @@ export type Database = {
         Update: {
           clicked?: boolean
         }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          }
+        ]
       }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      [_ in never]: never
     }
     Enums: {
       platform_type: 'zhubajie' | 'proginn'
       notify_channel_type: 'feishu' | 'wechat'
       notification_status: 'sent' | 'failed'
+    }
+    CompositeTypes: {
+      [_ in never]: never
     }
   }
 }
