@@ -1,9 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { sendOtp, verifyOtp } from './actions'
 
 export default function LoginPage() {
+  const searchParams = useSearchParams()
+  const ref = searchParams.get('ref')
   const [phone, setPhone] = useState('')
   const [step, setStep] = useState<'phone' | 'verify'>('phone')
   const [error, setError] = useState('')
@@ -28,6 +31,7 @@ export default function LoginPage() {
     setLoading(true)
     setError('')
     formData.set('phone', phone)
+    if (ref) formData.set('ref', ref)
     const result = await verifyOtp(formData)
     setLoading(false)
 
