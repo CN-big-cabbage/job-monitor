@@ -19,7 +19,12 @@
 | 判断 | 47 道 | 选项为"正确/错误" |
 | **合计** | **482 道** | — |
 
-**关键事实：题库中没有任何标准答案。** 这是自动判分的前提缺口，处理方案见第 4 节。
+**关键事实：正确答案以黄色高亮（`background-color:#ffff00`）内嵌在 `.doc` 中。** 经 `textutil` 转 HTML 解析，约 **72%（347/484）** 的题可程序化提取答案，其余约 137 题无高亮，需人工补录。处理方案见第 4 节。
+
+高亮存在三种格式，提取脚本均需处理：
+- 高亮整行选项文本（如 `B:alias`）
+- 只高亮答案字母（如裸 `B`）
+- 判断题高亮 `正确` / `错误`
 
 ### 1.4 单套试卷题型分布
 | 题型 | 数量 | 分值 | 小计 |
@@ -35,7 +40,7 @@
 
 | # | 议题 | 决策 |
 |---|------|------|
-| D1 | 答案来源 | 题库无答案 → **LLM 批量生成参考答案 + 后台人工校对**。未校对的题不可入卷。 |
+| D1 | 答案来源 | 答案以黄色高亮内嵌于 `.doc` → **脚本提取高亮答案（~347 题）+ 人工补录无高亮的 ~137 题**。不使用 LLM。未补全答案的题不可入卷。 |
 | D2 | 组卷方式 | **预先准备 6 套固定试卷**，考生开考时随机抽中一套。 |
 | D3 | 健壮性范围 | 保留**后端定时自动交卷** + **防重复考试**。 |
 | D4 | 简化范围 | **不做**题目/选项乱序；**不做**断网重连恢复 UX（但保留每题实时保存，作为自动交卷的数据基础）。 |
@@ -51,31 +56,35 @@
 | 数据库 | SQLite | 轻量级，无需额外安装 |
 | 定时任务 | FastAPI 启动期挂 `asyncio` 后台循环（或 APScheduler） | 不引入额外中间件 |
 | 扫码 | 模拟扫码 | 生成专属链接 / 二维码图片 |
-| 答案生成 | 离线脚本调用 LLM | 跑一次，结果入库待校对 |
+| 题库导入 | 离线脚本（`textutil` 转 HTML + 解析高亮） | 跑一次，提取答案入库；缺口待人工补 |
 
 ---
 
-## 4. 答案生成与校对流程（D1）
+## 4. 题库导入与答案提取流程（D1）
 
 ```
 笔试题.doc
-    │  backend/scripts/generate_answers.py
+    │  backend/scripts/import_questions.py
     ▼
-解析 482 题 → 导入 question_bank
-    │  判断题选项"正确/错误" → answer 映射为 "true"/"false"
+textutil -convert html → 解析
+    │  · 按题分段，识别题型分区（单选/多选/判断）
+    │  · 提取黄底 #ffff00 span → 映射回答案字母
+    │  · 判断题"正确/错误" → answer 映射为 "true"/"false"
     ▼
-调用 LLM 逐题生成参考答案
-    │  answer_source='ai', verified=0
+导入 question_bank
+    │  有高亮：answer 已填，answer_source='highlight'，verified=1（可入卷）
+    │  无高亮：answer 空，verified=0（不可入卷，待人工补）
     ▼
-管理员在后台"题库校对"页逐题确认/修正
-    │  确认后置 verified=1
+管理员在后台"题库补录"页对 verified=0 的题（~137）补录答案
+    │  补录后置 answer_source='manual'，verified=1
     ▼
 只有 verified=1 的题可被抽入试卷
 ```
 
-- 脚本可重复运行，幂等导入（按题目内容去重或按导入批次）。
-- LLM 输出需结构化（题号、答案、置信度/简短依据），便于人工快速校对。
-- 校对是一次性人工成本，但保证考生不会做到错误答案的题。
+- 脚本可重复运行，幂等导入（按题干内容去重）。
+- 高亮提取的答案默认信任（`verified=1`），但后台支持抽查修正。
+- 三种高亮格式的解析逻辑见 §1.3；映射时需将"高亮整行选项"还原为选项字母。
+- 一次性人工成本仅为补录 ~137 题，远低于逐题校对 482 题。
 
 ---
 
@@ -88,9 +97,9 @@ CREATE TABLE question_bank (
     type TEXT NOT NULL,            -- single/multiple/truefalse
     content TEXT NOT NULL,         -- 题干
     options TEXT,                  -- 选项 JSON，如 ["A.xxx","B.xxx"]
-    answer TEXT,                   -- 标准答案："A" / "ABD" / "true" / "false"
-    answer_source TEXT,            -- 'ai' | 'manual'
-    verified INTEGER DEFAULT 0,    -- 0 未校对 / 1 已校对（仅 1 可入卷）
+    answer TEXT,                   -- 标准答案："A" / "ABD" / "true" / "false"；无高亮时为空待补
+    answer_source TEXT,            -- 'highlight'（提取自高亮）| 'manual'（人工补录）
+    verified INTEGER DEFAULT 0,    -- 0 答案未确定 / 1 已确定（仅 1 可入卷）
     score REAL NOT NULL,           -- 该题型默认分值
     created_at TIMESTAMP
 );
@@ -215,7 +224,7 @@ SnapExam/
 │   │   ├── services/      # 业务逻辑（判分、组卷、自动交卷）
 │   │   └── utils/         # 工具（二维码、doc 解析）
 │   ├── scripts/
-│   │   └── generate_answers.py   # 题库导入 + LLM 生成答案
+│   │   └── import_questions.py    # 解析 .doc 高亮 → 导入题库 + 提取答案
 │   └── requirements.txt
 └── data/                  # SQLite 数据库文件
 ```
@@ -251,7 +260,7 @@ SnapExam/
 |------|------|
 | 登录页 | 账号密码登录 |
 | 仪表盘 | 考试人数、平均分、各试卷统计 |
-| 题库校对 | 逐题查看 LLM 答案、确认/修正、置 verified |
+| 题库补录 | 筛选 verified=0 的题补录答案；对已提取答案抽查修正 |
 | 试卷管理 | 按规则生成 6 套试卷、启用/禁用、查看试卷题目 |
 | 成绩列表 | 姓名、试卷、分数、用时、状态，支持筛选 |
 | 成绩详情 | 某考生每题作答 vs 正确答案 |
@@ -274,8 +283,8 @@ SnapExam/
 |------|------|------|
 | POST | `/api/admin/login` | 登录 |
 | GET | `/api/admin/dashboard` | 仪表盘 |
-| GET | `/api/admin/bank` | 题库列表（支持按 verified 筛选） |
-| PUT | `/api/admin/bank/:id` | 修正答案 / 置 verified |
+| GET | `/api/admin/bank` | 题库列表（支持按 verified / answer_source 筛选） |
+| PUT | `/api/admin/bank/:id` | 补录/修正答案，置 verified |
 | GET/POST | `/api/admin/papers` | 试卷列表 / 按规则生成试卷 |
 | PUT | `/api/admin/papers/:id` | 启用/禁用 |
 | GET | `/api/admin/papers/:id/questions` | 查看试卷题目 |
@@ -349,7 +358,7 @@ conda create -n exam-system python=3.11
 conda activate exam-system
 
 cd backend && pip install -r requirements.txt
-python scripts/generate_answers.py     # 首次：导入题库 + 生成答案
+python scripts/import_questions.py     # 首次：解析 .doc 高亮 → 导入题库 + 提取答案
 uvicorn app.main:app --reload
 
 cd frontend && npm install && npm run dev
