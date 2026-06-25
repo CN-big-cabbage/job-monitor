@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>贪吃蛇</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box }
+body {
+  background:#0d1117;
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+canvas { border:1px solid #30363d }
+</style>
+</head>
+<body>
+<canvas id="c" width="400" height="420"></canvas>
+<script>
+const COLS=20, ROWS=20, SZ=20, HUD=20, MS=150;
+const cv=document.getElementById('c'), cx=cv.getContext('2d');
+const W=COLS*SZ, H=ROWS*SZ;
+
+let snake, dir, qdir, food, score, dead, started;
+
+function reset() {
+  snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+  dir=qdir={x:1,y:0};
+  food=place(); score=0; dead=false; started=false;
+}
+
+function place() {
+  const s=new Set(snake.map(p=>p.x+','+p.y));
+  let p;
+  do p={x:(Math.random()*COLS)|0, y:(Math.random()*ROWS)|0};
+  while(s.has(p.x+','+p.y));
+  return p;
+}
+
+function tick() {
+  if(dead || !started) return;
+  dir=qdir;
+  const nx=snake[0].x+dir.x, ny=snake[0].y+dir.y;
+  if(nx<0||nx>=COLS||ny<0||ny>=ROWS||snake.some(p=>p.x===nx&&p.y===ny)){
+    dead=true; draw(); return;
+  }
+  snake.unshift({x:nx,y:ny});
+  if(nx===food.x&&ny===food.y){ score++; food=place(); } else snake.pop();
+  draw();
+}
+
+function sq(x, y, c) {
+  cx.fillStyle=c;
+  cx.beginPath();
+  cx.roundRect(x*SZ+1, y*SZ+HUD+1, SZ-2, SZ-2, 3);
+  cx.fill();
+}
+
+function draw() {
+  cx.fillStyle='#0d1117'; cx.fillRect(0,0,W,H+HUD);
+
+  // HUD
+  cx.fillStyle='#161b22'; cx.fillRect(0,0,W,HUD);
+  cx.fillStyle='#8b949e'; cx.font='12px monospace';
+  cx.textAlign='left';  cx.fillText('贪吃蛇', 8, 14);
+  cx.textAlign='right'; cx.fillText('分数 '+score, W-8, 14);
+
+  // 食物
+  sq(food.x, food.y, '#f85149');
+  // 蛇
+  snake.forEach((p,i)=>sq(p.x, p.y, i ? '#238636' : '#3fb950'));
+
+  // 开始提示
+  if(!started && !dead){
+    cx.fillStyle='#0d1117'; cx.fillRect(0,HUD,W,H);
+    cx.textAlign='center';
+    cx.fillStyle='#e6edf3'; cx.font='bold 24px monospace';
+    cx.fillText('贪 吃 蛇', W/2, HUD+H/2-10);
+    cx.fillStyle='#8b949e'; cx.font='13px monospace';
+    cx.fillText('按方向键 / WASD 开始', W/2, HUD+H/2+25);
+  }
+
+  // 游戏结束
+  if(dead){
+    cx.fillStyle='rgba(0,0,0,.72)'; cx.fillRect(0,HUD,W,H);
+    cx.textAlign='center';
+    cx.fillStyle='#e6edf3'; cx.font='bold 28px monospace';
+    cx.fillText('游戏结束', W/2, HUD+H/2-30);
+    cx.fillStyle='#8b949e'; cx.font='18px monospace';
+    cx.fillText('得分  '+score, W/2, HUD+H/2+10);
+    cx.fillStyle='#8b949e'; cx.font='13px monospace';
+    cx.fillText('空格 / 点击重新开始', W/2, HUD+H/2+45);
+  }
+}
+
+const K={
+  ArrowUp:{x:0,y:-1},  w:{x:0,y:-1},  W:{x:0,y:-1},
+  ArrowDown:{x:0,y:1}, s:{x:0,y:1},   S:{x:0,y:1},
+  ArrowLeft:{x:-1,y:0},a:{x:-1,y:0},  A:{x:-1,y:0},
+  ArrowRight:{x:1,y:0},d:{x:1,y:0},   D:{x:1,y:0},
+};
+
+document.addEventListener('keydown', e=>{
+  const d=K[e.key];
+  if(d){
+    if(!started) started=true;
+    if(d.x!==-dir.x || d.y!==-dir.y) qdir=d;
+  }
+  if(e.key===' ' && dead){ reset(); draw(); }
+  if(d || e.key===' ') e.preventDefault();
+});
+
+cv.addEventListener('click', ()=>{
+  if(dead){ reset(); draw(); }
+  else if(!started){ started=true; draw(); }
+});
+
+reset(); draw();
+setInterval(tick, MS);
+</script>
+</body>
+</html>
